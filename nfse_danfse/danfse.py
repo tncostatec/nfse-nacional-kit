@@ -49,7 +49,12 @@ de propósito, porque a NT v1.03.01 mudou a regra ou manda de outro jeito:
   - o QR Code leva o endereço da NT, com barra antes do "?" (o emissor do governo
     codifica sem a barra; o portal responde aos dois);
   - cada frase de bloco ausente ocupa 0,34 cm (mínimo da NT: 0,32; o v2.0 usava 0,30).
-Ainda não foi calibrado contra um PDF "v2.1" do emissor do governo.
+Conferido também contra o DANFSe v2.0 de uma nota substituta e cancelada
+(12/2026): "NFS-e Subst.: chave" sai igual; a marca d'água segue a do governo
+(72 pt a 45°, no centro, mesmo tom na página); e a situação 101 o emissor do
+governo imprime como o número "101", sem descrição (ver `_SITUACAO`).
+Ainda não foi calibrado contra um PDF "v2.1" do emissor do governo: em
+25/12/2026 o portal continuava gerando o v2.0.
 
 Fontes: Arial / Microsoft Sans Serif não existem em servidor Linux — usa-se
 Helvetica / Helvetica-Bold do reportlab, de métrica compatível com Arial.
@@ -94,7 +99,9 @@ _LIMITE_INF = 1997                         # caracteres das informações comple
 # 25/12/2026, produção e produção restrita), mas nem o XSD nem o Anexo I o
 # listam — a nota substituta real não passa na enumeração do XSD oficial. A
 # descrição segue a do leiaute da NFS-e Via (NT 006: "101 - NFS-e Via de
-# Substituição Gerada"); conferir com um DANFSe do emissor do governo.
+# Substituição Gerada"). O emissor do governo não tem descrição para ele:
+# no DANFSe v2.0 de uma nota substituta real (12/2026) o campo sai "101".
+# Aqui fica o texto, que diz ao leitor o que a nota é.
 _SITUACAO = {
     "100": "NFS-e Gerada", "101": "NFS-e de Substituição Gerada",
     "102": "NFS-e de Decisão Judicial ou Administrativa", "103": "NFS-e Avulsa", "107": "NFS-e MEI",
@@ -963,14 +970,16 @@ def _desenhar(d: _Dados, c: rl_canvas.Canvas, *, previa: bool, marca: str | None
             f.texto(10.66, 28.56, f.cabe(f"{d.nfse_numero or '-'} / {d.chave or '-'}", NORMAL, 7, 10.0))
 
     if marca:   # NT 2.5.1 e 2.5.2: diagonal, formato normal, ≥ 50 pt, cinza K35
-        tam = min(110.0, 680.0 / stringWidth(marca, NORMAL, 1))   # a palavra inteira cabe na diagonal
+        # 72 pt a 45°, no centro da página: medido no DANFSe que o emissor do
+        # governo gerou para uma nota cancelada (12/2026). A NT só fixa o mínimo.
+        tam = 72.0
         c.saveState()
         c.setFillColor(CINZA_MARCA)
         c.setFillAlpha(0.45)    # transparência só para não esconder os dados por baixo
         c.setFont(NORMAL, tam)
         c.translate(PAGE_W / 2, PAGE_H / 2)
-        c.rotate(55)
-        c.drawCentredString(0, -0.32 * tam, marca)
+        c.rotate(45)
+        c.drawCentredString(0, -0.34 * tam, marca)
         c.restoreState()
 
 

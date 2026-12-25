@@ -284,7 +284,10 @@ você ENVIA (DPS, pedido de evento); o que volta, guarde como veio.
 
 No DANFSe o código 101 sai como "NFS-e de Substituição Gerada", por analogia
 com o leiaute da NFS-e Via (NT 006) — o leiaute da NFS-e comum não descreve a
-opção.
+opção. O emissor do governo também não tem descrição para ela: no DANFSe v2.0
+de uma nota substituta real (12/2026) o campo "Situação da NFS-e" traz só o
+número "101". Quem comparar os dois PDF vai ver essa diferença; ela é de
+propósito.
 
 ---
 
