@@ -48,6 +48,8 @@ nfse_core/          núcleo genérico — não deve ganhar dependência de banco
   certificado.py    inspeção do A1 (titular, CNPJ/CPF, validade)
   error_catalog.py  tradução dos códigos de erro
   servicos.py       lista oficial de códigos de serviço (lê dados/*.json)
+nfse_danfse/        DANFSe em PDF (NT 008 v1.03.01, modelo Padrão). ÚNICO lugar que
+                    usa reportlab — extra opcional `[danfse]`, fora do núcleo
 ferramentas/        scripts de manutenção (regenerar a lista de serviços); podem
                     ter dependência própria (openpyxl), o núcleo não
 exemplos/           scripts que rodam de verdade
@@ -71,6 +73,10 @@ não aqui. Ver `docs/INTEGRACAO.md`.
 
 Nunca considere uma mudança no `signer.py` ou no `dps.py` validada só pelo
 passo 1.
+
+DANFSe: `python exemplos/04_gerar_danfse.py` confere a leitura do XML e gera o
+PDF de uma nota fictícia. A conferência do desenho é **visual**, contra o Anexo I
+da NT 008 — abra o PDF antes de dar a mudança por pronta.
 
 A produção restrita não é espelho da produção: cadastro e parametrização do
 mesmo município diferem (ARMADILHAS, item 21). Regra de negócio recusada lá não

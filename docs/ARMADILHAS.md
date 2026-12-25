@@ -127,10 +127,21 @@ Até agosto de 2026 o PDF oficial vinha de uma API do ADN, que caía com
 frequência. Em 03/08/2026 ela foi suspensa (NT 008 do CGNFS-e): **quem gera o
 DANFSe é o sistema emissor**, obrigatoriamente no modelo da nota técnica, só
 com informações que constam do XML da NFS-e. A chamada a essa API saiu do kit
-na versão 0.2.
+na versão 0.2, e no lugar entrou o gerador `nfse_danfse` (modelo Padrão da
+NT 008 v1.03.01, o "DANFSe v2.1").
 
 O que importa guardar é o XML autorizado. O PDF é representação e pode ser
 regerado a qualquer momento a partir dele.
+
+Três coisas que pegam quem gera o PDF:
+
+- **Cancelada ou substituída não está no XML da nota** — é evento. A marca
+  d'água entra por parâmetro: o estado da nota tem de estar no seu sistema.
+- A NT 008 v1.03.01 cita campos que o XSD 1.02 ainda não tem (`regApIBSCBSSN`,
+  `cAtvSN`, `vReceitaBrutaSN`, grupo `gTribSN`). O gerador imprime quando
+  vierem no XML; sem descrição oficial das opções, sai o código.
+- O **DANFSe Especial** (seção 3 da NT, novos fatos geradores do IBS/CBS) não
+  está implementado.
 
 ## 11. Certificado A3 não funciona
 
@@ -254,6 +265,19 @@ partir de 01/10/2026. Em 25/12/2026, em produção, uma nota de ME/EPP do Simple
 Nacional **sem** o grupo foi autorizada no leiaute 1.02. Não trate a ausência do
 grupo como erro local; e não invente classificação tributária para "passar" —
 quem define CST e cClassTrib é o contribuinte com o contador.
+
+## 24. A nota que substitui outra sai com `cStat` 101, que o XSD não lista
+
+Na NFS-e substituta a SEFIN grava `<cStat>101</cStat>` (medido em 25/12/2026,
+produção e produção restrita). O XSD oficial (1.01 e 1.02) e o Anexo I só
+enumeram 100, 102, 103 e 107 — então **a nota substituta autorizada não passa
+na validação do XSD** (`validar_xml` acusa a enumeração). Não trate isso como
+nota inválida: o documento fiscal é o que a SEFIN devolveu. Valide no XSD o que
+você ENVIA (DPS, pedido de evento); o que volta, guarde como veio.
+
+No DANFSe o código 101 sai como "NFS-e de Substituição Gerada", por analogia
+com o leiaute da NFS-e Via (NT 006) — o leiaute da NFS-e comum não descreve a
+opção.
 
 ---
 

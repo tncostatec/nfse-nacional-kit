@@ -215,10 +215,40 @@ tomador e, para ME/EPP do Simples, com a alíquota (ARMADILHAS, item 19).
 
 A API oficial que devolvia o PDF foi desligada em 03/08/2026. Quem gera o DANFSe
 é o seu sistema, no modelo da NT 008 do CGNFS-e, usando só o que consta do XML
-da NFS-e (ARMADILHAS, item 10).
+da NFS-e (ARMADILHAS, item 10). O kit traz o gerador num pacote à parte, porque
+ele depende do `reportlab` (o núcleo continua com três dependências):
+
+```bash
+pip install "nfse-nacional-kit[danfse]"
+```
+
+```python
+from nfse_danfse import gerar_danfse
+
+pdf = gerar_danfse(xml_nfse)                     # bytes do PDF: A4, uma página
+pdf = gerar_danfse(xml_nfse, cancelada=True)     # marca d'água "CANCELADA"
+pdf = gerar_danfse(xml_nfse, substituida=True)   # marca d'água "SUBSTITUÍDA"
+pdf = gerar_danfse(xml_dps, previa=True)         # conferência antes de transmitir
+```
+
+- **Cancelada e substituída vêm do seu banco**, não do XML: o cancelamento é um
+  evento e a nota original não muda. Ao registrar o evento (ou ao emitir a
+  substituta), marque a nota e regenere o PDF com o parâmetro.
+- Nota de `homologacao` (tpAmb=2) e prévia saem com "NFS-e SEM VALIDADE
+  JURÍDICA" no cabeçalho.
+- Com `previa=True` e XML de DPS, `cadastro_prestador` (dict com `nome`,
+  `endereco`, `municipio`, `uf`, `ibge`, `cep`, `fone`, `email`) preenche o que
+  a DPS não leva. Nota autorizada imprime só o que está no XML.
+- Cobre o DANFSe **Padrão** da NT 008 v1.03.01. O DANFSe Especial (seção 3 da
+  NT) não está implementado.
+- XML que não é NFS-e nem DPS do padrão nacional levanta `ValueError`.
 
 O que importa guardar é o **XML autorizado** — ele é o documento fiscal. O PDF é
 representação e pode ser regerado a qualquer momento.
+
+A logomarca que vai no cabeçalho é a marca oficial da NFS-e, exigida pela nota
+técnica (item 2.4.3). Ela acompanha o kit só para esse uso e não é coberta pela
+licença MIT do código.
 
 ---
 

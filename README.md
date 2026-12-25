@@ -56,11 +56,16 @@ nfse_core/          O núcleo. Sem banco, sem ORM, sem framework web.
   servicos.py         lista oficial de códigos de serviço (busca e validação)
   schemas/, dados/    XSD oficiais 1.01 e 1.02; lista de serviços do Anexo I
 
+nfse_danfse/        O PDF da nota: DANFSe v2.1 (NT 008 v1.03.01, modelo Padrão),
+                    com marca d'água de cancelada e de substituída. Pacote à
+                    parte, porque precisa do reportlab: pip install ".[danfse]"
+
 exemplos/
   00_teste_local.py   valida seu ambiente — sem certificado, sem internet
   01_emitir_nota.py   emissão completa
   02_cancelar_nota.py cancelamento (evento e101101)
   03_consultar.py     consulta por chave, e por DPS (sua saída de emergência)
+  04_gerar_danfse.py  PDF da nota a partir do XML (sem XML, usa uma nota fictícia)
 
 docs/
   ARMADILHAS.md       ⭐ LEIA. Os erros que custaram dias para descobrir.
