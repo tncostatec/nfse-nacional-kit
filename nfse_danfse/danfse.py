@@ -158,6 +158,12 @@ class _No:
                     return txt
         return None
 
+    def filhos(self, nome: str) -> list["_No"]:
+        """Filhos diretos chamados `nome` (grupos que repetem)."""
+        if self.el is None:
+            return []
+        return [_No(c) for c in self.el if isinstance(c.tag, str) and etree.QName(c).localname == nome]
+
     def todos(self, nome: str) -> list[str]:
         """Texto de todas as tags `nome`, em qualquer profundidade (tags que repetem)."""
         if self.el is None:
@@ -187,8 +193,8 @@ def _digitos(v: str | None) -> str:
 
 def _doc(v: _No) -> str | None:
     cnpj, cpf, nif = v.t("CNPJ"), v.t("CPF"), v.t("NIF")
-    if cnpj and len(_digitos(cnpj)) == 14:
-        d = _digitos(cnpj)
+    d = re.sub(r"[^0-9A-Za-z]", "", cnpj or "").upper()      # o CNPJ pode ter letras (leiaute 1.02)
+    if len(d) == 14:
         return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"
     if cpf and len(_digitos(cpf)) == 11:
         d = _digitos(cpf)
@@ -233,13 +239,25 @@ def _data_hora(v: str | None) -> str | None:
         return v
 
 
+def _decimal(v: str | None) -> Decimal | None:
+    """Número do XML como Decimal, ou None quando não é um número plausível. O leiaute só
+    admite dígitos e ponto (até 15 inteiros); "1E+1000000" ou "Infinity" estourariam a
+    formatação ou a deixariam lenta."""
+    try:
+        q = Decimal(v) if v else None
+    except InvalidOperation:
+        return None
+    if q is None or not q.is_finite() or q.adjusted() > 17:
+        return None
+    return q
+
+
 def _num(v: str | None, casas: int = 2) -> str | None:
     if v is None:
         return None
-    try:
-        q = Decimal(v)
-    except InvalidOperation:
-        return v
+    q = _decimal(v)
+    if q is None:
+        return v                    # não é número do leiaute: sai como veio, sem formatar
     s = f"{q:,.{casas}f}"
     return s.replace(",", "_").replace(".", ",").replace("_", ".")
 
@@ -257,10 +275,9 @@ def _pct(v: str | None) -> str | None:
 def _soma(*valores: str | None) -> Decimal:
     total = Decimal("0")
     for v in valores:
-        try:
-            total += Decimal(v) if v else Decimal("0")
-        except InvalidOperation:
-            continue
+        q = _decimal(v)
+        if q is not None:
+            total += q
     return total
 
 
@@ -337,9 +354,15 @@ class _Dados:
         if isinstance(xml, str):
             xml = xml.encode("utf-8")
         try:
-            raiz = etree.fromstring(xml, etree.XMLParser(resolve_entities=False, no_network=True))
+            # sem comentário nem instrução de processamento: `<vServ>8<!---->50.00</vServ>` seria
+            # lido como "8". Entidade só existe com DOCTYPE, que uma NFS-e nunca tem: recusa.
+            raiz = etree.fromstring(xml, etree.XMLParser(
+                resolve_entities=False, no_network=True, remove_comments=True, remove_pis=True,
+            ))
         except etree.XMLSyntaxError as exc:
             raise ValueError(f"XML inválido para o DANFSe: {exc}") from exc
+        if raiz.getroottree().docinfo.doctype:
+            raise ValueError("XML com DOCTYPE não é NFS-e nem DPS do padrão nacional")
         nome_raiz, ns = etree.QName(raiz).localname, etree.QName(raiz).namespace
         if ns != NFSE_NS or nome_raiz not in ("NFSe", "DPS"):
             raise ValueError("O DANFSe só se aplica a XML de NFS-e ou de DPS do padrão nacional")
@@ -410,10 +433,13 @@ class _Dados:
         self.finalidade = _cortar(_FINALIDADE.get(fin or "", fin), 37)
 
         # Pessoas
-        emit = inf.no("emit")
+        # `emit` é o EMITENTE da NFS-e: só é o prestador quando tpEmit=1 (com 2 ou 3 é o tomador
+        # ou o intermediário). A NT manda ler o prestador de infDPS/prest; o `emit` completa o
+        # que a DPS do próprio prestador não leva (nome e endereço, que a SEFIN tira do cadastro).
+        emit = inf.no("emit") if (dps.t("tpEmit") or "1") == "1" else _No(None)
         prest = dps.no("prest")
-        end_prest = emit.no("enderNac") or emit.no("enderExt") or prest.no("end")
-        self.prestador = _pessoa(emit, prest, end=end_prest if end_prest else None)
+        end_prest = prest.no("end") or emit.no("enderNac")
+        self.prestador = _pessoa(prest, emit, end=end_prest if end_prest else None)
         self.prestador_do_cadastro = False
         if not self.nfse and any((self.cadastro_prestador or {}).values()):
             self._completar_prestador_do_cadastro()
@@ -484,7 +510,8 @@ class _Dados:
         fed = dps.no("valores/trib/tribFed")
         pc = fed.no("piscofins")
         tp_ret = pc.t("tpRetPisCofins")
-        v_pis, v_cofins, v_csll = pc.t("vPis"), pc.t("vCofins"), pc.t("vRetCSLL")
+        v_pis, v_cofins = pc.t("vPis"), pc.t("vCofins")
+        v_csll = fed.t("vRetCSLL")          # filho de tribFed (TCTribFederal), não de piscofins
         pis_xml, cofins_xml = v_pis, v_cofins
         if tp_ret == "1":      # PIS/COFINS retido: a NT manda somar e zerar o débito próprio
             self.csll_ret = _brl(str(_soma(v_csll, v_pis, v_cofins)))
@@ -494,7 +521,7 @@ class _Dados:
         self.irrf, self.cp_ret = _brl(fed.t("vRetIRRF")), _brl(fed.t("vRetCP"))
         self.pis, self.cofins = _brl(v_pis), _brl(v_cofins)
         # o PDF oficial imprime "<código> - <descrição>" (ex.: "0 - PIS/COFINS/CSLL Não Retidos")
-        self.desc_contrib = _cortar(f"{tp_ret} - {_RET_PISCOFINS[tp_ret]}" if tp_ret in _RET_PISCOFINS else tp_ret, 35)
+        self.desc_contrib = f"{tp_ret} - {_cortar(_RET_PISCOFINS[tp_ret], 35)}" if tp_ret in _RET_PISCOFINS else tp_ret
         self.mostrar_federal_pis = bool((dps.t("dCompet") or "0000")[:4] <= "2026")   # nota 7 da NT
 
         # IBS/CBS
@@ -572,9 +599,17 @@ class _Dados:
             ("Inf. Obra - CIB: ", obra.fundo("cCIB")),
             ("Inf. Obra - CEP: ", _cep(obra.fundo("CEP"))),
             ("Inf. Obra - CEP Ext.: ", obra.fundo("cEndPost")),
-            ("Inf. Imóvel - CIB: ", imovel.fundo("cCIB")),
-            ("Inf. Imóvel - CEP: ", _cep(imovel.fundo("CEP"))),
-            ("Insc. Imob.: ", obra.fundo("inscImobFisc") or imovel.fundo("inscImobFisc")),
+            ("Insc. Imob.: ", obra.fundo("inscImobFisc")),
+        ]
+        # imóvel: até 99 unidades no 1.02 (gUnidImob); os dados de cada uma ficam juntos, para
+        # não casar o CEP de uma com a inscrição de outra. No 1.01 os campos vêm direto no grupo.
+        for unidade in imovel.filhos("gUnidImob") or ([imovel] if imovel else []):
+            demais += [
+                ("Inf. Imóvel - CIB: ", unidade.fundo("cCIB")),
+                ("Inf. Imóvel - CEP: ", _cep(unidade.fundo("CEP"))),
+                ("Insc. Imob.: ", unidade.fundo("inscImobFisc")),
+            ]
+        demais += [
             ("Cod. Evt.: ", d.fundo("idAtvEvt")),
             ("Doc. Tec.: ", d.fundo("idDocTec")),
             ("Núm. Ped.: ", d.fundo("xPed")),
@@ -630,7 +665,7 @@ class _Folha:
     def cabe(self, s: str, fonte: str, tam: float, largura_cm: float) -> str:
         """Garante que o texto cabe na célula (a NT sugere limites de caracteres, mas a
         largura real depende do conteúdo) cortando com reticências."""
-        s = _cp1252(s)
+        s = _cp1252(s[:400])     # nenhuma célula comporta 400 caracteres; evita o corte letra a letra em texto gigante
         limite = largura_cm * CM
         if stringWidth(s, fonte, tam) <= limite:
             return s

@@ -14,6 +14,7 @@ O DANFSe só imprime o que está no XML (NT 008 do CGNFS-e): guarde o XML
 autorizado, o PDF é regerado a qualquer momento. O cancelamento e a
 substituição não mudam o XML da nota — por isso a marca d'água é um parâmetro.
 """
+import re
 import sys
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -111,6 +112,36 @@ def autoteste() -> None:
             continue
         raise AssertionError("XML que não é NFS-e deveria ser recusado")
     print("   [ok] ValueError para XML de outro documento ou malformado")
+
+    print("5. Casos que já deram defeito...")
+    # CSLL retida fica em tribFed, fora de piscofins; com tpRetPisCofins=1 a NT manda somar as três
+    federal = (
+        b"<tribFed><piscofins><CST>01</CST><vPis>1.65</vPis><vCofins>7.60</vCofins>"
+        b"<tpRetPisCofins>1</tpRetPisCofins></piscofins><vRetCSLL>10.00</vRetCSLL></tribFed>"
+    )
+    com_retencao = re.sub(rb"<tribFed>.*?</tribFed>", federal, xml, flags=re.S)
+    assert com_retencao != xml
+    d = _Dados(com_retencao)
+    assert (d.csll_ret, d.pis, d.cofins) == ("R$ 19,25", "R$ 0,00", "R$ 0,00"), (d.csll_ret, d.pis, d.cofins)
+    # emitente que não é o prestador (tpEmit=2): o bloco do prestador não leva os dados do `emit`
+    de_fora = re.sub(
+        rb"<prest>.*?<regTrib>", b"<prest><NIF>X1</NIF><xNome>FORNECEDOR DE FORA</xNome><regTrib>",
+        xml.replace(b"<tpEmit>1</tpEmit>", b"<tpEmit>2</tpEmit>"), flags=re.S,
+    )
+    d = _Dados(de_fora)
+    assert (d.prestador["doc"], d.prestador["nome"], d.prestador["fone"]) == ("X1", "FORNECEDOR DE FORA", None), d.prestador
+    # valor com comentário no meio não pode ser lido pela metade, e DOCTYPE é recusado
+    com_comentario = xml.replace(b"<vServ>850.00</vServ>", b"<vServ>8<!---->50.00</vServ>")
+    assert com_comentario != xml and _Dados(com_comentario).v_serv == "R$ 850,00"
+    try:
+        gerar_danfse(b"<!DOCTYPE NFSe [<!ENTITY a '9'>]>" + xml)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("XML com DOCTYPE deveria ser recusado")
+    # número fora do leiaute (expoente gigante) não derruba nem trava a geração
+    assert gerar_danfse(xml.replace(b"<vServ>850.00</vServ>", b"<vServ>1E+1000000</vServ>")).startswith(b"%PDF")
+    print("   [ok] CSLL retida, emitente diferente do prestador, comentário no valor, DOCTYPE, número fora do leiaute")
 
     saida = Path("danfse_exemplo.pdf")
     saida.write_bytes(pdf)
