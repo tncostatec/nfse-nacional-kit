@@ -133,10 +133,17 @@ NT 008 v1.03.01, o "DANFSe v2.1").
 O que importa guardar é o XML autorizado. O PDF é representação e pode ser
 regerado a qualquer momento a partir dele.
 
-Três coisas que pegam quem gera o PDF:
+Quatro coisas que pegam quem gera o PDF:
 
 - **Cancelada ou substituída não está no XML da nota** — é evento. A marca
   d'água entra por parâmetro: o estado da nota tem de estar no seu sistema.
+- **Comparar com um PDF antigo do portal engana.** O emissor do governo gerava o
+  "DANFSe v2.0"; o v2.1 difere dele de propósito. O mais visível: em nota sem
+  IBS/CBS, "Valor líquido da NFS-e + IBS/CBS" passa a repetir o valor líquido (o
+  v2.0 imprimia "R$ 0,00"); há um bloco "Simples Nacional" novo e os rótulos de
+  ajuste da base de cálculo mudaram. O gerador foi conferido campo a campo
+  contra dois v2.0 reais e o resto sai igual. A lista completa das diferenças
+  está no cabeçalho de `nfse_danfse/danfse.py`.
 - A NT 008 v1.03.01 cita campos que o XSD 1.02 ainda não tem (`regApIBSCBSSN`,
   `cAtvSN`, `vReceitaBrutaSN`, grupo `gTribSN`). O gerador imprime quando
   vierem no XML; sem descrição oficial das opções, sai o código.

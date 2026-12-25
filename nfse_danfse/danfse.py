@@ -32,7 +32,23 @@ com o PDF do emissor do governo (medido em 10/2026):
   - "Município:" do cabeçalho sai "Nome - UF" (a NT diz "CCCC / CC");
   - "Tipo de Tributação do ISSQN" fica na 2ª coluna da linha do título do bloco;
   - "Descrição Contrib. Sociais - Retidas" sai com código e descrição
-    ("0 - PIS/COFINS/CSLL Não Retidos").
+    ("0 - PIS/COFINS/CSLL Não Retidos");
+  - o código IBGE sai "nn.nnnnn" (a NT diz "nnnnnnn");
+  - regime especial de tributação "0" (nenhum) conta como campo sem dado, e a
+    linha some quando só ele viria preenchido.
+
+Conferido em 12/2026, campo a campo, contra dois DANFSe v2.0 reais do emissor do
+governo (o mesmo XML dos dois lados): nos campos que as duas versões têm, o
+texto sai igual e a posição coincide (menos de 0,02 cm até o bloco do tomador;
+dali para baixo o v2.1 desce pelo que acrescenta). O que sai diferente do v2.0 é
+de propósito, porque a NT v1.03.01 mudou a regra ou manda de outro jeito:
+  - "VALOR LÍQUIDO DA NFS-e + IBS/CBS" de nota sem o grupo IBSCBS repete o `vLiq`
+    (regra nova da tabela 2.4.5; o v2.0 imprimia "R$ 0,00");
+  - a frase dos totais segue a nota 12 ao pé da letra ("Totais Aproximados dos
+    Tributos cfe. Lei nº 12.741/2012: ..."; o v2.0 usava minúscula e ";" no fim);
+  - o QR Code leva o endereço da NT, com barra antes do "?" (o emissor do governo
+    codifica sem a barra; o portal responde aos dois);
+  - cada frase de bloco ausente ocupa 0,34 cm (mínimo da NT: 0,32; o v2.0 usava 0,30).
 Ainda não foi calibrado contra um PDF "v2.1" do emissor do governo.
 
 Fontes: Arial / Microsoft Sans Serif não existem em servidor Linux — usa-se
