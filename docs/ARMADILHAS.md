@@ -44,7 +44,8 @@ Se você montar algum campo texto por fora, passe pelo `_sanitize_text` também.
 ## 3. A URL **não** leva `/API`
 
 ```
-CERTO:  https://sefin.nfse.gov.br/SefinNacional
+CERTO:  https://sefin.nfse.gov.br/v2               (leiaute 1.02 — ver item 13)
+CERTO:  https://sefin.nfse.gov.br/SefinNacional    (leiautes 1.00 e 1.01)
 ERRADO: https://sefin.nfse.gov.br/API/SefinNacional
 ```
 
@@ -120,16 +121,16 @@ O `dps.py` já ramifica por `op_simp_nac`.
 "DPS" + cLocEmi(7) + tpInscricao(1) + inscrição(14) + série(5) + número(15)
 ```
 
-## 10. A API do DANFSe (PDF oficial) cai — insista
+## 10. A API do DANFSe (PDF oficial) foi desligada
 
-O PDF oficial vem do **ADN**, domínio diferente do SEFIN. Em produção real ela
-devolve `502` de forma intermitente: já houve caso de 2 tentativas falharem e a
-3ª trazer o PDF.
+Até agosto de 2026 o PDF oficial vinha de uma API do ADN, que caía com
+frequência. Em 03/08/2026 ela foi suspensa (NT 008 do CGNFS-e): **quem gera o
+DANFSe é o sistema emissor**, obrigatoriamente no modelo da nota técnica, só
+com informações que constam do XML da NFS-e. A chamada a essa API saiu do kit
+na versão 0.2.
 
-Uma tentativa só é otimista demais. O `client.py` tenta 4 vezes com espera
-crescente e devolve `None` em vez de levantar — **sempre tenha um fallback que
-gera a sua própria representação em PDF** a partir dos dados da nota. O sistema
-de origem deste kit faz exatamente isso em produção.
+O que importa guardar é o XML autorizado. O PDF é representação e pode ser
+regerado a qualquer momento a partir dele.
 
 ## 11. Certificado A3 não funciona
 
@@ -142,30 +143,151 @@ Número duplicado é rejeitado. Ler `max(numero)` e somar 1 **fora de uma
 transação** produz duplicata sob concorrência — duas emissões simultâneas leem o
 mesmo valor.
 
-Se a DPS foi enviada e você não sabe se virou nota, **não reenvie às cegas**:
-`GET /dps/{id}` devolve a chave de acesso se já existir (é a saída de
-idempotência da própria SEFIN).
+Se a DPS foi enviada e você não sabe se virou nota, **não reenvie às cegas** e
+não gaste outro número: `HEAD /dps/{id}` (`SefinClient.existe_dps`) diz se ela já
+virou nota. Reenviar a mesma DPS devolve `E0014`. Para a chave de acesso, ver o
+item 16.
+
+## 13. Dois serviços de produção, e o leiaute 1.02 só entra no novo
+
+Desde dezembro de 2026 há dois serviços em paralelo. O antigo (`/SefinNacional`,
+aplicativo 1.6.0) aceita DPS 1.00 e 1.01; o novo (`/v2`, aplicativo 1.8.0) só
+aceita 1.02. O novo enxerga as notas emitidas pelo antigo. O que muda:
+
+- `finNFSe` e `indDest` viram campos **obrigatórios** do `infDPS`, mesmo sem IBS/CBS;
+- em `cServ`, `xDescServ` passa a ser o **último** campo;
+- no grupo IBSCBS, `CST` e `cClassTrib` ficam direto em `valores/trib`;
+- na rota `/dps/{id}` o identificador vai com **42 números, sem o prefixo "DPS"**
+  (com o prefixo: `E2400`);
+- o erro pode voltar como objeto (`erro`) em vez de lista (`erros`).
+
+A produção restrita só tem `/SefinNacional`, e ele já se comporta como o serviço
+novo (aplicativo 1.8.0, identificador com 42 números). Não existe `/v2` lá.
+
+Medido em 25/12/2026: ciclo emitir → substituir → cancelar no 1.02, nos dois ambientes.
+
+## 14. A chave de acesso tem letras
+
+No aplicativo 1.8.0 a chave de 50 posições veio com letras nas quatro posições
+antes do dígito final (ex.: `...2612000503LJO5`). O CNPJ também pode ter letras
+(CNPJ alfanumérico). **Chave e CNPJ são texto**: nunca converta para número nem
+filtre com "só dígitos".
+
+## 15. Nota sem tomador pode ficar impossível de cancelar
+
+A SEFIN aceita DPS sem o grupo `toma`. Mas o município pode proibir cancelar essa
+nota (`E0824`) e substituí-la incluindo o tomador (`E0058`) — "conforme
+parametrização do município emissor". Em Ananindeua/PA uma nota de teste ficou
+ativa por isso (25/12/2026). Por isso o kit só monta DPS sem tomador com
+`sem_tomador=True`: esquecer o documento nunca vira nota anônima.
+
+## 16. `GET /dps/{id}` mente para quem não é parte da nota
+
+`GET /dps/{id}` devolve a chave de acesso só quando o certificado da conexão é
+do prestador, do tomador ou do intermediário. Para qualquer outro — inclusive o
+sócio que assina com e-CPF e o procurador — a resposta é `404 E2404` ("não foi
+gerada uma NFS-e"), **mesmo com a nota existindo**. É sigilo fiscal, descrito no
+manual da API, mas a recusa tem cara de "não existe".
+
+- "A nota existe?" → `HEAD /dps/{id}`, que atende qualquer certificado válido.
+- "Qual é a chave?" → quem representa busca no ADN (`AdnClient.distribuicao`).
+
+## 17. `E0840` não quer dizer "já cancelada"
+
+`E0840` no cancelamento significa que **algum** evento já vinculado à nota impede
+o pedido. A mensagem diz qual: "...pois o evento de *Cancelamento de NFS-e por
+Substituição* já está vinculado...". Tratar todo `E0840` como "já cancelada"
+erra no caso da nota substituída. `evento_impeditivo()` lê o nome do evento.
+
+## 18. Evento recém-registrado demora a aparecer nas consultas
+
+Registrado o cancelamento (HTTP 201, com o XML do evento na resposta), a consulta
+`GET /nfse/{chave}/eventos/{tipo}/{seq}` respondeu **404 durante cerca de um
+minuto** em produção, e o ADN também recebe a nota e o evento com esse atraso.
+A prova do registro é a resposta do `POST`: guarde o XML do evento dela. Um 404
+logo em seguida não é "o evento não existe".
+
+## 19. Retenção do ISSQN é decidida pelo município, não por você
+
+Se o tomador ou o serviço estiver alcançado por uma regra de retenção do
+município de incidência, DPS com "não retido" é recusada (`E0657`). Parte da
+regra é pública:
+`GET https://adn.nfse.gov.br/parametrizacao/{cMun}/{AAAA-MM-DD}/retencoes`
+(`AdnClient.retencoes`) — tipos de retenção, serviços e filtros como `aplicarCPF`.
+
+**Essa rota não basta para prever a recusa.** No mesmo município, com o serviço
+na lista da regra: na produção restrita (`aplicarCPF: true`) a nota para pessoa
+física foi recusada; em produção (`aplicarCPF: false`) passou, e 15 notas reais
+para pessoa jurídica de outro município também saíram "não retido" e foram
+autorizadas. Quem é alcançado depende também de quem é o tomador, e isso a rota
+não mostra. Use-a para avisar o emitente; a palavra final é a da SEFIN.
+
+Com retenção pelo tomador vêm mais duas exigências: endereço nacional do tomador
+(`E0237`) e, para ME/EPP do Simples, a alíquota (`E0621`).
+
+## 20. O número da nota é `nNFSe`, não `nDFSe`
+
+O XML da NFS-e traz os dois. `nNFSe` é o número da nota (o que o cliente vê);
+`nDFSe` é um sequencial nacional de documentos, bem maior. Até a 0.1 o kit lia o
+campo errado.
+
+## 21. A produção restrita não é espelho da produção
+
+O cadastro e a parametrização do mesmo município são diferentes nos dois
+ambientes. Exemplos medidos em 25/12/2026, mesmo prestador e mesmo serviço:
+na restrita a inscrição municipal não podia ser informada (`E0120`, o CNC de lá
+não tinha o complemento) e a regra de retenção alcançava tomador pessoa física;
+em produção, não. Erro de regra de negócio na restrita não prova que a nota
+falharia em produção — e o contrário também vale.
+
+## 22. Os XSD oficiais 1.01 têm âncoras que a libxml2 não entende
+
+Vários `xs:pattern` do pacote 1.01 vêm com `^...$`. Em XSD o padrão já casa o
+valor inteiro, e a libxml2 trata `^` e `$` como caracteres literais: uma série
+"50" válida é recusada. `xsd.py` retira as âncoras em memória (os arquivos
+oficiais ficam intactos). O pacote 1.02 já veio sem elas.
+
+## 23. `E0855` (IBS/CBS obrigatório) ainda não barra todo mundo
+
+A planilha de regras diz que o grupo IBS/CBS é obrigatório para competência a
+partir de 01/10/2026. Em 25/12/2026, em produção, uma nota de ME/EPP do Simples
+Nacional **sem** o grupo foi autorizada no leiaute 1.02. Não trate a ausência do
+grupo como erro local; e não invente classificação tributária para "passar" —
+quem define CST e cClassTrib é o contribuinte com o contador.
 
 ---
 
 ## Catálogo de erros conhecidos
 
 `error_catalog.py` traduz estes códigos para título + explicação + ação
-sugerida. Não existe tabela oficial publicada com todos os códigos — este
-catálogo foi construído a partir dos erros realmente encontrados.
+sugerida. As mensagens oficiais estão nas planilhas de regras (ANEXO I para a
+DPS, ANEXO II para eventos); o catálogo cobre os que já apareceram de verdade,
+com o texto conferido contra os anexos v1.02.
 
-| Código | O que é                                                        |
-|--------|----------------------------------------------------------------|
-| E0008  | Data/hora de emissão no futuro (relógio do servidor adiantado)  |
-| E0084  | CNPJ sem estabelecimento no município nesta competência         |
-| E0099  | Prestador não cadastrado no município (CNC) — falta a IM        |
-| E0120  | Município não aderiu ao Sistema Nacional                        |
-| E0202  | DPS duplicada (número já usado)                                 |
-| E0712  | `indTotTrib` indevido para ME/EPP (ver item 8)                  |
-| E0714  | Erro na assinatura (ver itens 1, 2 e 3 — quase sempre é um deles) |
-| E1235  | Estrutura do pedido de evento incorreta (ver item 6)            |
-| E3317  | Alíquota incompatível com o regime                              |
-| E999   | Erro interno da SEFIN — tente de novo                           |
+| Código | O que é                                                              |
+|--------|----------------------------------------------------------------------|
+| E0008  | Data/hora de emissão no futuro (relógio do servidor adiantado)        |
+| E0014  | Esta DPS já virou nota (resposta a envio repetido)                    |
+| E0058  | Substituição não pode trocar o tomador (regra do município)           |
+| E0084  | CNPJ sem estabelecimento no município nesta competência               |
+| E0099  | Prestador não cadastrado no município (CNC)                           |
+| E0120  | Inscrição municipal não deve ser informada (CNC sem o complemento)    |
+| E0202  | Prestador e tomador são a mesma pessoa                                |
+| E0237  | Falta o endereço do tomador (ISSQN retido pelo tomador)               |
+| E0621  | Falta a alíquota (ME/EPP do Simples com ISSQN retido)                 |
+| E0657  | Retenção em desacordo com a regra do município (ver item 19)          |
+| E0712  | `indTotTrib` indevido para ME/EPP (ver item 8)                        |
+| E0714  | Erro na assinatura (ver itens 1, 2 e 3 — quase sempre é um deles)     |
+| E0718  | Certificado sem poder para emitir por este CNPJ/CPF                   |
+| E0824  | Nota sem tomador não pode ser cancelada (ver item 15)                 |
+| E0840  | Outro evento da nota impede o pedido (ver item 17)                    |
+| E1235  | Estrutura do pedido de evento incorreta (ver item 6)                  |
+| E2220  | ADN: nenhum documento para o contribuinte (não é falha)               |
+| E2243  | ADN: documento recusado no parâmetro `cnpjConsulta`                   |
+| E2245  | ADN: sem procuração para consultar este contribuinte                  |
+| E2400  | Identificador da DPS em formato inválido (ver item 13)                |
+| E2404  | Nota não localizada para a DPS, ou sem permissão para ver (item 16)   |
+| E999   | Erro interno da SEFIN — tente de novo                                 |
 
 Código desconhecido cai num fallback que mostra o código e a descrição originais,
 sem inventar explicação.

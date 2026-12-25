@@ -75,6 +75,12 @@ async def main() -> None:
             print("     XML do evento -> evento_cancelamento.xml")
         return
 
+    if resultado.incerta:
+        # Sucesso (2xx) sem o XML do evento: não há prova de que cancelou.
+        print(f"\n[ATENCAO] A SEFIN respondeu HTTP {resultado.http_status} sem o XML do evento.")
+        print("  Nao marque a nota como cancelada: leia os eventos dela (ADN) antes de decidir.")
+        return
+
     print(f"\n[ERRO] Rejeitado (HTTP {resultado.http_status}):")
     for erro in resultado.erros:
         print(f"\n  [{erro['codigo']}] {erro['titulo']}")

@@ -37,13 +37,19 @@ outro lado.
 
 ```
 nfse_core/          núcleo genérico — não deve ganhar dependência de banco/web
-  dps.py            monta o XML da DPS (DpsData → bytes)
+  dps.py            monta o XML da DPS (DpsData → bytes), leiautes 1.02/1.01/1.00
+  xsd.py            valida DPS, pedido de evento e NFS-e contra o XSD oficial
+  schemas/          XSD oficiais 1.01 e 1.02, byte a byte (não editar)
   signer.py         assinatura XMLDSig com PFX
-  client.py         HTTP mTLS contra a SEFIN
+  client.py         HTTP mTLS contra a SEFIN (serviços /v2 e /SefinNacional)
+  adn.py            leitura do ADN (distribuição, eventos, retenções)
   evento.py         XML de cancelamento
   resposta.py       leitura tolerante das respostas da SEFIN
-  certificado.py    inspeção do A1 (titular, CNPJ, validade)
+  certificado.py    inspeção do A1 (titular, CNPJ/CPF, validade)
   error_catalog.py  tradução dos códigos de erro
+  servicos.py       lista oficial de códigos de serviço (lê dados/*.json)
+ferramentas/        scripts de manutenção (regenerar a lista de serviços); podem
+                    ter dependência própria (openpyxl), o núcleo não
 exemplos/           scripts que rodam de verdade
 docs/               ARMADILHAS.md (leia) e INTEGRACAO.md
 ```
@@ -57,13 +63,18 @@ não aqui. Ver `docs/INTEGRACAO.md`.
 
 ## Como validar uma mudança
 
-1. `python exemplos/00_teste_local.py` — assinatura confere localmente (rápido,
-   sem rede, sem certificado). Pega erro de estrutura e de assinatura própria.
+1. `python exemplos/00_teste_local.py` — assinatura confere localmente e os XML
+   passam no XSD oficial (rápido, sem rede, sem certificado). Pega erro de
+   estrutura e de assinatura própria.
 2. Emissão real em `NFSE_AMBIENTE=homologacao` (produção restrita). **Só isto
    pega divergência de validador** — que é a classe de bug mais cara aqui.
 
 Nunca considere uma mudança no `signer.py` ou no `dps.py` validada só pelo
 passo 1.
+
+A produção restrita não é espelho da produção: cadastro e parametrização do
+mesmo município diferem (ARMADILHAS, item 21). Regra de negócio recusada lá não
+prova defeito do kit — leia a parametrização do município antes de concluir.
 
 ## Segurança
 

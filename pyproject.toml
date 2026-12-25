@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nfse-nacional-kit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Emissão, consulta e cancelamento de NFS-e no padrão Nacional (SEFIN/gov.br): DPS, assinatura XMLDSig com certificado A1 e cliente mTLS, sem framework nem banco"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -36,3 +36,7 @@ Autor = "https://www.tncostatecnologia.com.br/"
 
 [tool.setuptools]
 packages = ["nfse_core"]
+
+[tool.setuptools.package-data]
+# esquemas oficiais (XSD 1.01 e 1.02) e a lista oficial de códigos de serviço
+nfse_core = ["schemas/*/*.xsd", "dados/*.json"]

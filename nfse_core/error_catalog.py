@@ -1,15 +1,17 @@
 """Tradução de códigos de erro/alerta da SEFIN Nacional para mensagens claras.
 
-Não existe uma tabela oficial única e publicada com todos os códigos de erro
-do Sistema Nacional NFS-e (verificado: nem no manual da API, nem nos ANEXOS,
-nem nos swaggers públicos) — este catálogo é construído incrementalmente a
-partir dos erros realmente encontrados em producao/homologacao.
+As mensagens oficiais estão nas planilhas de regras do leiaute (ANEXO I para a
+DPS, ANEXO II para os eventos, ANEXO IV para o ADN), mas são escritas para quem
+valida, não para quem emite. Este catálogo traduz os códigos que já foram
+encontrados de verdade em produção ou na produção restrita, com o texto
+conferido contra os anexos v1.02 (25/12/2026).
 Código desconhecido cai no fallback genérico: mostra o código e a descrição
 originais da SEFIN, sem inventar explicação para o que não conhecemos.
 """
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, asdict
 
 
@@ -26,6 +28,20 @@ CATALOGO: dict[str, ErrorTranslation] = {
         explicacao="O relógio do servidor que gerou a nota está à frente do relógio da SEFIN Nacional.",
         acao_sugerida="Costuma ser um problema pontual de sincronismo — tente emitir novamente em "
                        "alguns instantes. Se persistir, contate o suporte técnico.",
+    ),
+    "E0014": ErrorTranslation(
+        titulo="Esta DPS já virou nota",
+        explicacao="Já existe uma NFS-e gerada a partir de uma DPS com esta mesma série, número, "
+                   "município e CNPJ/CPF. É a resposta a um envio repetido.",
+        acao_sugerida="Não emita de novo nem troque o número: a nota existe. Recupere a chave de acesso "
+                       "pela consulta da DPS (ou pelo ADN) e siga com ela.",
+    ),
+    "E0058": ErrorTranslation(
+        titulo="Substituição não pode trocar o tomador",
+        explicacao="O município emissor não permite substituir uma NFS-e mudando a identificação do "
+                   "tomador. Vale também para incluir tomador numa nota que foi emitida sem ele.",
+        acao_sugerida="Substitua mantendo o mesmo tomador, ou cancele a nota e emita outra (se o "
+                       "município permitir o cancelamento).",
     ),
     "E0084": ErrorTranslation(
         titulo="CNPJ sem estabelecimento no município nesta competência",
@@ -54,6 +70,26 @@ CATALOGO: dict[str, ErrorTranslation] = {
                    "ao do tomador do serviço.",
         acao_sugerida="Corrija o responsável financeiro do contrato para uma pessoa diferente do prestador.",
     ),
+    "E0237": ErrorTranslation(
+        titulo="Falta o endereço do tomador",
+        explicacao="Quando o ISSQN é retido pelo tomador, o endereço nacional do tomador é obrigatório.",
+        acao_sugerida="Preencha o endereço completo do tomador (CEP, logradouro, número, bairro e "
+                       "município) e emita novamente.",
+    ),
+    "E0621": ErrorTranslation(
+        titulo="Falta a alíquota do ISSQN retido",
+        explicacao="Prestador ME/EPP do Simples Nacional, com o ISSQN retido pelo tomador, precisa "
+                   "informar a alíquota na nota.",
+        acao_sugerida="Informe a alíquota efetiva do ISSQN (a do Simples Nacional na faixa atual da "
+                       "empresa; confirme com o contador) e emita novamente.",
+    ),
+    "E0657": ErrorTranslation(
+        titulo="Retenção do ISSQN em desacordo com a regra do município",
+        explicacao="O município onde o imposto é devido tem uma regra de retenção que alcança este "
+                   "tomador ou este serviço, e a nota foi enviada com outro tipo de retenção.",
+        acao_sugerida="Consulte a regra de retenção do município (parametrização no ADN) e ajuste: em "
+                       "geral a nota precisa sair com o ISSQN retido pelo tomador.",
+    ),
     "E0712": ErrorTranslation(
         titulo="Indicador de tributos incompatível com Simples Nacional",
         explicacao="Empresas ME/EPP optantes pelo Simples Nacional não podem usar o indicador "
@@ -68,12 +104,70 @@ CATALOGO: dict[str, ErrorTranslation] = {
         acao_sugerida="Verifique se a descrição do serviço tem caracteres incomuns (acentos, travessões). "
                        "Se persistir, contate o suporte tecnico.",
     ),
+    "E0718": ErrorTranslation(
+        titulo="Certificado sem poder para emitir por este CNPJ/CPF",
+        explicacao="A nota foi assinada com um certificado que não é do emitente e a SEFIN não "
+                   "encontrou representação válida (matriz/filial, sócio representante ou procuração "
+                   "eletrônica ativa para o serviço NFS-e).",
+        acao_sugerida="Use o certificado do próprio emitente, ou cadastre a procuração eletrônica no "
+                       "portal de serviços da Receita Federal para quem está assinando.",
+    ),
+    "E0824": ErrorTranslation(
+        titulo="Nota sem tomador não pode ser cancelada",
+        explicacao="O município emissor não permite cancelar NFS-e emitida pelo prestador sem a "
+                   "identificação do tomador.",
+        acao_sugerida="O cancelamento comum não está disponível para esta nota. O caminho que resta é "
+                       "o pedido de cancelamento por análise fiscal, decidido pela prefeitura.",
+    ),
+    "E0840": ErrorTranslation(
+        titulo="Outro evento da nota impede este pedido",
+        explicacao="A nota já tem um evento vinculado que impede o novo (a descrição original diz "
+                   "qual). Não significa necessariamente 'já cancelada': pode ser, por exemplo, um "
+                   "cancelamento por substituição.",
+        acao_sugerida="Leia os eventos da nota antes de decidir. Se o evento que impede é o próprio "
+                       "cancelamento, a nota já está cancelada e não há mais nada a enviar.",
+    ),
     "E1235": ErrorTranslation(
         titulo="Estrutura do XML inválida",
         explicacao="O documento enviado não segue o formato esperado pela SEFIN (elemento raiz ou "
                    "campo incorreto).",
         acao_sugerida="Problema técnico interno — contate o suporte tecnico com o codigo completo do erro.",
     ),
+    "E2220": ErrorTranslation(
+        titulo="Nenhum documento para este contribuinte",
+        explicacao="O ADN não tem nenhuma nota emitida ou recebida por este CNPJ/CPF a partir do "
+                   "ponto consultado.",
+        acao_sugerida="Não é falha: é o contribuinte sem movimento (ou sem documentos novos). Nada a fazer.",
+    ),
+    "E2243": ErrorTranslation(
+        titulo="Documento recusado no parâmetro de CNPJ da consulta",
+        explicacao="O ADN recusou o valor enviado em `cnpjConsulta` (a mensagem original fala em "
+                   "'mesmo CNPJ base do solicitante'). Foi a resposta medida ao mandar um CPF nesse "
+                   "parâmetro; CNPJ de outra empresa não cai aqui, e sim na falta de procuração (E2245).",
+        acao_sugerida="Use `cnpjConsulta` para CNPJ e `cpfConsulta` para CPF.",
+    ),
+    "E2245": ErrorTranslation(
+        titulo="Sem procuração para consultar este contribuinte",
+        explicacao="O certificado usado na consulta não é do contribuinte consultado e não há "
+                   "procuração eletrônica dele para o titular do certificado.",
+        acao_sugerida="O contribuinte precisa cadastrar a procuração eletrônica (serviço NFS-e) no "
+                       "portal de serviços da Receita Federal em favor de quem vai consultar e emitir.",
+    ),
+    "E2400": ErrorTranslation(
+        titulo="Identificador da DPS em formato inválido",
+        explicacao="No serviço novo (`/v2`) o identificador da DPS vai na rota com 42 números, sem o "
+                   "prefixo 'DPS'.",
+        acao_sugerida="Ajuste interno do sistema: enviar o identificador no formato do serviço usado.",
+    ),
+    "E2404": ErrorTranslation(
+        titulo="Nota não localizada para esta DPS (ou sem permissão para ver)",
+        explicacao="A SEFIN responde assim quando a DPS ainda não virou nota e também quando quem "
+                   "consulta não é o prestador, o tomador nem o intermediário da nota (sigilo fiscal), "
+                   "mesmo que a nota exista.",
+        acao_sugerida="Para saber se a nota existe, use a verificação de existência (HEAD). Quem emite "
+                       "como representante ou procurador busca a chave de acesso no ADN.",
+    ),
+    # E3317 foi herdado do sistema de origem; não consta dos anexos v1.02 (não reconferido)
     "E3317": ErrorTranslation(
         titulo="Certificado digital expirado",
         explicacao="O certificado A1 usado para assinar o documento já venceu.",
@@ -98,8 +192,16 @@ FALLBACK = ErrorTranslation(
 )
 
 
+def evento_impeditivo(descricao: str) -> str | None:
+    """Nome do evento que impediu o pedido, lido da mensagem do E0840
+    ("..., pois o evento de <nome> já está vinculado à NFS-e..."). Serve para
+    separar "já cancelada" de "cancelada por substituição" sem adivinhar."""
+    achado = re.search(r"pois o evento de (.+?) j[áa] est[áa] vinculado", descricao or "", re.IGNORECASE)
+    return achado.group(1).strip() if achado else None
+
+
 def translate(codigo: str, descricao: str = "") -> dict:
-    t = CATALOGO.get((codigo or "").upper(), FALLBACK)
+    t = CATALOGO.get(str(codigo or "").upper(), FALLBACK)   # a SEFIN já mandou código numérico
     return {"codigo": codigo, "descricao_original": descricao, **asdict(t)}
 
 
