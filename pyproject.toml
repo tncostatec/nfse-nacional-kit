@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nfse-nacional-kit"
-version = "0.1.0"
-description = "Emissão, consulta e cancelamento de NFS-e no padrão Nacional (SEFIN/gov.br): DPS, assinatura XMLDSig com certificado A1 e cliente mTLS, sem framework nem banco"
+version = "0.2.0"
+description = "Emissão, consulta, cancelamento e DANFSe de NFS-e no padrão Nacional (SEFIN/gov.br): DPS, assinatura XMLDSig com certificado A1 e cliente mTLS, sem framework nem banco"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -29,10 +29,20 @@ dependencies = [
   "httpx>=0.27.0",
 ]
 
+[project.optional-dependencies]
+# PDF da nota (DANFSe). Fica fora do núcleo: quem não gera PDF não instala reportlab.
+danfse = ["reportlab>=4.0"]
+
 [project.urls]
 Homepage = "https://github.com/tncostatec/nfse-nacional-kit"
 Armadilhas = "https://github.com/tncostatec/nfse-nacional-kit/blob/main/docs/ARMADILHAS.md"
 Autor = "https://www.tncostatecnologia.com.br/"
 
 [tool.setuptools]
-packages = ["nfse_core"]
+packages = ["nfse_core", "nfse_danfse"]
+
+[tool.setuptools.package-data]
+# esquemas oficiais (XSD 1.01 e 1.02) e a lista oficial de códigos de serviço
+nfse_core = ["schemas/*/*.xsd", "dados/*.json"]
+# logomarca da NFS-e (exigida no cabeçalho do DANFSe) e tabela de municípios do IBGE
+nfse_danfse = ["assets/*.png", "assets/*.json"]

@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from nfse_core import (  # noqa: E402
     DpsData, SefinClient, SefinError, build_dps_xml,
-    erros_de_falha, ler_resposta_emissao, sign_dps,
+    erros_de_falha, ler_resposta_emissao, sign_dps, validar_xml,
 )
 
 BRT = timezone(timedelta(hours=-3))
@@ -85,12 +85,21 @@ async def main() -> None:
     Path("ultima_dps_assinada.xml").write_bytes(assinado)
     print("DPS assinada -> ultima_dps_assinada.xml")
 
+    problemas = validar_xml(assinado)        # esquema oficial, sem rede
+    if problemas:
+        print("\n[ERRO] A DPS nao passa no XSD (nada foi enviado):")
+        for p in problemas[:10]:
+            print(f"  {p}")
+        return
+
     # ── 4. Envia para a SEFIN ─────────────────────────────────────────────────
     cliente = SefinClient(ambiente, pfx_b64, senha)
     try:
         bruta = await cliente.emitir_dps(assinado)
     except SefinError as exc:
         print(f"\n[ERRO] Falha de comunicacao: {exc}")
+        print("  NAO se sabe se a nota saiu. Nao troque o numero nem reenvie as cegas:")
+        print(f"  python exemplos/03_consultar.py dps {dados.dps_id}")
         for erro in erros_de_falha(exc):     # às vezes a causa real vem no corpo
             print(f"  [{erro['codigo']}] {erro['titulo']}")
         return
@@ -109,6 +118,14 @@ async def main() -> None:
         if resultado.xml_nfse:
             Path("nfse_autorizada.xml").write_bytes(resultado.xml_nfse)
             print("     XML autorizado -> nfse_autorizada.xml  (este e o documento fiscal)")
+        return
+
+    if resultado.incerta:
+        # Sucesso (2xx) sem chave reconhecida: NÃO é rejeição. Mesmo tratamento
+        # da falha de comunicação — conferir antes de qualquer novo envio.
+        print(f"\n[ATENCAO] A SEFIN respondeu HTTP {resultado.http_status} sem a chave de acesso.")
+        print("  NAO trate como rejeitada nem troque o numero. Confira:")
+        print(f"  python exemplos/03_consultar.py dps {dados.dps_id}")
         return
 
     print(f"\n[ERRO] Rejeitada (HTTP {resultado.http_status}):")

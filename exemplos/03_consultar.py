@@ -5,8 +5,13 @@
 
 A consulta por DPS é a sua saída de emergência: se você enviou a DPS e não sabe
 se ela virou nota (timeout, processo morreu, resposta perdida), **não reenvie às
-cegas** — pergunte. `GET /dps/{id}` devolve a chave de acesso se a nota já
-existir. Reenviar produz `E0202` (duplicada) ou, pior, uma nota duplicada.
+cegas** nem troque o número — pergunte.
+
+  - `HEAD /dps/{id}` responde se a nota existe, para qualquer certificado válido;
+  - `GET /dps/{id}` devolve a chave de acesso, mas SÓ ao prestador, tomador ou
+    intermediário. Para representante ou procurador ele responde 404 mesmo com
+    a nota existindo (docs/ARMADILHAS.md, item 16). Por isso este exemplo
+    pergunta primeiro com o HEAD.
 """
 import asyncio
 import os
@@ -47,6 +52,9 @@ async def main() -> None:
     try:
         if tipo == "nfse":
             bruta = await cliente.consultar_nfse(identificador)
+        elif not await cliente.existe_dps(identificador):
+            print("Esta DPS ainda NAO virou nota - pode enviar a MESMA DPS com seguranca.")
+            return
         else:
             bruta = await cliente.consultar_dps(identificador)
     except SefinError as exc:
@@ -63,7 +71,8 @@ async def main() -> None:
             destino.write_bytes(resultado.xml_nfse)
             print(f"     XML -> {destino}")
     elif tipo == "dps":
-        print("Esta DPS ainda NAO virou nota — pode enviar com seguranca.")
+        print("A nota EXISTE, mas a SEFIN nao informa a chave a este certificado")
+        print("(ele nao e do prestador, tomador ou intermediario). Busque a chave no ADN.")
     else:
         print(f"Nada encontrado (HTTP {resultado.http_status}).")
         for erro in resultado.erros:

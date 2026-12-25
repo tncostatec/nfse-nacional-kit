@@ -9,6 +9,8 @@ cert*.txt
 # Saída dos exemplos (contém dados fiscais reais)
 *.xml
 !docs/**/*.xml
+*.pdf
+!docs/**/*.pdf
 
 __pycache__/
 *.py[cod]

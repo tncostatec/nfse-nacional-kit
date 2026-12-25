@@ -130,21 +130,36 @@ async def emitir(pedido, config):
     pfx, senha = decifrar(config)
     dados = montar_dps(pedido, config)
     assinado = sign_dps(build_dps_xml(dados), pfx, senha)
+    if problemas := validar_xml(assinado):          # erro NOSSO: não vai à SEFIN
+        emissao.marcar_falha_local(problemas)       # (leiaute 1.00 não tem XSD no kit:
+        return emissao                              #  validar_xml levanta EsquemaIndisponivel)
 
-    cliente = SefinClient(config.ambiente, pfx, senha)
-    try:
-        resposta = await cliente.emitir_dps(assinado)
-    finally:
-        await cliente.close()
+    async with SefinClient(config.ambiente, pfx, senha) as cliente:
+        try:
+            resposta = await cliente.emitir_dps(assinado)
+        except SefinError:
+            # NÃO se sabe se a nota saiu. Não reenvie nem gaste outro número:
+            # deixe a emissão como "a conferir" e pergunte depois com existe_dps().
+            emissao.marcar_a_conferir()
+            return emissao
 
     # 4. interpreta — `ler_resposta_emissao` absorve as variações de nome
     resultado = ler_resposta_emissao(resposta)
     if resultado.autorizada:
         emissao.marcar_autorizada(resultado.chave_acesso, resultado.xml_nfse)
+    elif resultado.incerta:
+        # 2xx sem chave reconhecida: NÃO é rejeição. Mesmo caminho do SefinError.
+        emissao.marcar_a_conferir()
     else:
         emissao.marcar_rejeitada(resultado.erros_json())
     return emissao
 ```
+
+São três desfechos, não dois. Tratar "não autorizada" como "rejeitada" é o
+caminho mais curto para emitir a mesma nota duas vezes com números diferentes.
+O cancelamento segue a mesma regra: `ler_resposta_evento` só devolve
+`registrado=True` com o XML do evento na resposta; `incerta=True` (2xx sem o
+XML) pede a leitura dos eventos da nota antes de marcar qualquer coisa.
 
 ### Emissão em lote
 
@@ -161,28 +176,89 @@ números.
 
 ---
 
-## O PDF da nota (DANFSe)
+### Depois de uma falha de comunicação
 
-O PDF oficial vem da API do ADN:
+`SefinError` (timeout, queda de conexão, erro 5xx, resposta ilegível) e
+`resultado.incerta` deixam a emissão em estado **incerto**. A conferência é
+sempre a mesma:
 
 ```python
-pdf = await SefinClient.fetch_danfse_pdf(ambiente, pfx, senha, chave_acesso)
-if pdf is None:
-    pdf = gerar_meu_pdf(emissao)   # fallback OBRIGATÓRIO — ver ARMADILHAS item 10
+async with SefinClient(config.ambiente, pfx, senha) as cliente:
+    if await cliente.existe_dps(dados.dps_id):      # HEAD /dps/{id}
+        chave = (await cliente.consultar_dps(dados.dps_id)).get("chaveAcesso")
+        # com certificado de representante/procurador o GET não devolve a chave:
+        # busque no ADN (AdnClient.distribuicao) — ARMADILHAS, item 16
+    else:
+        ...  # a nota não existe: pode reenviar A MESMA DPS (mesmo número)
 ```
 
-Ela devolve `None` em vez de levantar quando não responde (já tentou 4 vezes por
-dentro). **Sempre tenha o fallback**: a API cai com frequência, e o operador não
-pode ficar sem o documento por causa disso.
+Reenviar a mesma DPS é seguro: se ela já virou nota a resposta é `E0014`, nunca
+uma segunda nota. O que duplica é trocar o número e enviar de novo.
+
+Na leitura do ADN vale o mesmo cuidado: `ler_lote` devolve lista vazia só
+quando o ADN diz que não há documentos (`E2220`). Qualquer outra recusa (falta
+de procuração, limite de consultas) levanta `SefinError` — uma consulta
+recusada não prova que a nota está sem eventos.
+
+### Retenção do ISSQN
+
+O `tp_ret_issqn` da DPS não é escolha livre: quem decide é a regra de retenção
+do município de incidência. `AdnClient.retencoes(c_mun, competencia)` mostra os
+serviços e os filtros da regra, mas não quem são os tomadores alcançados: serve
+para avisar o emitente antes do envio, não para decidir sozinha. Quando a SEFIN
+recusa com `E0657`, a nota precisa sair com o ISSQN retido, com o endereço do
+tomador e, para ME/EPP do Simples, com a alíquota (ARMADILHAS, item 19).
+
+---
+
+## O PDF da nota (DANFSe)
+
+A API oficial que devolvia o PDF foi desligada em 03/08/2026. Quem gera o DANFSe
+é o seu sistema, no modelo da NT 008 do CGNFS-e, usando só o que consta do XML
+da NFS-e (ARMADILHAS, item 10). O kit traz o gerador num pacote à parte, porque
+ele depende do `reportlab` (o núcleo continua com três dependências):
+
+```bash
+pip install "nfse-nacional-kit[danfse]"
+```
+
+```python
+from nfse_danfse import gerar_danfse
+
+pdf = gerar_danfse(xml_nfse)                     # bytes do PDF: A4, uma página
+pdf = gerar_danfse(xml_nfse, cancelada=True)     # marca d'água "CANCELADA"
+pdf = gerar_danfse(xml_nfse, substituida=True)   # marca d'água "SUBSTITUÍDA"
+pdf = gerar_danfse(xml_dps, previa=True)         # conferência antes de transmitir
+```
+
+- **Cancelada e substituída vêm do seu banco**, não do XML: o cancelamento é um
+  evento e a nota original não muda. Ao registrar o evento (ou ao emitir a
+  substituta), marque a nota e regenere o PDF com o parâmetro.
+- Nota de `homologacao` (tpAmb=2) e prévia saem com "NFS-e SEM VALIDADE
+  JURÍDICA" no cabeçalho.
+- Com `previa=True` e XML de DPS, `cadastro_prestador` (dict com `nome`,
+  `endereco`, `municipio`, `uf`, `ibge`, `cep`, `fone`, `email`) preenche o que
+  a DPS não leva. Nota autorizada imprime só o que está no XML.
+- Cobre o DANFSe **Padrão** da NT 008 v1.03.01. O DANFSe Especial (seção 3 da
+  NT) não está implementado.
+- XML que não é NFS-e nem DPS do padrão nacional levanta `ValueError`.
 
 O que importa guardar é o **XML autorizado** — ele é o documento fiscal. O PDF é
 representação e pode ser regerado a qualquer momento.
+
+A logomarca que vai no cabeçalho é a marca oficial da NFS-e, exigida pela nota
+técnica (item 2.4.3). Ela acompanha o kit só para esse uso e não é coberta pela
+licença MIT do código.
 
 ---
 
 ## Checklist antes da primeira nota real
 
 - [ ] `00_teste_local.py` passou
+- [ ] Tomador sempre identificado (nota sem tomador pode não cancelar — ARMADILHAS, item 15)
+- [ ] Retenção do ISSQN: campo preenchível na nota e `E0657` tratado (ARMADILHAS, item 19)
+- [ ] Tratamento do estado incerto: `SefinError` ou `resultado.incerta` → `existe_dps()` antes de reenviar
+- [ ] Valores com duas casas decimais já arredondados pelo seu sistema (o kit recusa a terceira casa)
 - [ ] Município aderiu ao Sistema Nacional (confirmado em gov.br/nfse)
 - [ ] Certificado A1 válido, com data de validade guardada e alerta configurado
 - [ ] Inscrição Municipal preenchida
